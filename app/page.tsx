@@ -85,6 +85,15 @@ export default function Landing() {
           </p>
           <ExampleChips onSelect={handleExample} />
         </div>
+
+        <footer className="pt-10 text-center space-y-2">
+          <p className="font-mono text-[8px] tracking-[0.2em] uppercase text-[var(--ink-subtle)] opacity-50">
+            made with icarus
+          </p>
+          <p className="font-mono text-[8px] text-[var(--ink-subtle)] opacity-30">
+            the decade project for hermes agents
+          </p>
+        </footer>
       </div>
     </main>
   )

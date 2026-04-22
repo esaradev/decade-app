@@ -20,6 +20,7 @@ export default function GraphView() {
   const setGenerating = useGraphStore(s => s.setGenerating)
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [nodeCount, setNodeCount] = useState(0)
 
   const generate = useCallback(async (d: Decade) => {
     setGenerating(true)
@@ -41,7 +42,12 @@ export default function GraphView() {
         return
       }
       if (data.nodes) {
+        const now = Date.now()
+        data.nodes.forEach((n: any, i: number) => {
+          n.generatedAt = now + i * 80
+        })
         addNodes(data.nodes)
+        setNodeCount(data.nodes.length)
         await dbAddNodes(d.id, data.nodes)
       }
     } catch (e) {
@@ -61,13 +67,14 @@ export default function GraphView() {
         return
       }
       setDecade(d)
+      setNodeCount(d.nodes.length)
       if (d.nodes.length === 0) generate(d)
     })
   }, [id, loaded, setDecade, generate, router])
 
   if (!decade) {
     return (
-      <div className="flex items-center justify-center h-dvh">
+      <div className="flex items-center justify-center h-dvh bg-[var(--bg)]">
         <p className="font-mono text-[10px] text-[var(--ink-subtle)] animate-pulse">loading</p>
       </div>
     )
@@ -75,29 +82,28 @@ export default function GraphView() {
 
   return (
     <div className="relative h-dvh w-full bg-[var(--bg)] overflow-hidden">
-      <div className="fixed top-4 left-4 z-20 max-w-xs">
+      <div className="fixed top-4 left-5 z-20 max-w-xs">
         <p className="font-mono text-[9px] tracking-[0.12em] uppercase text-[var(--ink-subtle)] mb-0.5">
-          {decade.startYear} - {decade.startYear + 9}
+          {decade.startYear} -- {decade.startYear + 9}
         </p>
-        <p className="font-mono text-[11px] text-[var(--ink-muted)] truncate">
+        <p className="font-mono text-[11px] text-[var(--ink-muted)] truncate max-w-[240px]">
           {decade.setting}
         </p>
+        {nodeCount > 0 && (
+          <p className="font-mono text-[9px] text-[var(--ink-subtle)] mt-1 tabular-nums">
+            {nodeCount} nodes
+          </p>
+        )}
       </div>
 
       {isGenerating && (
-        <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 text-center">
-          <div className="font-mono text-[10px] text-[var(--ink-subtle)] animate-pulse">
+        <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 text-center pointer-events-none">
+          <p className="font-serif text-xl text-[var(--ink-subtle)] italic animate-pulse">
             generating a decade
-          </div>
-          <div className="mt-2 flex justify-center gap-1">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div
-                key={i}
-                className="size-2 rounded-full bg-[var(--ink-subtle)] opacity-20"
-                style={{ animation: `pulse 1.5s ease-in-out ${i * 0.15}s infinite` }}
-              />
-            ))}
-          </div>
+          </p>
+          <p className="font-mono text-[9px] text-[var(--ink-subtle)] mt-2 tracking-wider">
+            {decade.setting}
+          </p>
         </div>
       )}
 
@@ -112,13 +118,18 @@ export default function GraphView() {
       <Scrubber />
       <NodeDrawer />
 
-      <button
-        onClick={() => router.push('/')}
-        className="fixed bottom-4 left-4 z-20 font-mono text-[9px] tracking-[0.08em] text-[var(--ink-subtle)] hover:text-[var(--ink-muted)] transition-colors"
-        type="button"
-      >
-        new decade
-      </button>
+      <div className="fixed bottom-4 left-5 z-20 flex items-center gap-4">
+        <button
+          onClick={() => router.push('/')}
+          className="font-mono text-[9px] tracking-[0.08em] text-[var(--ink-subtle)] hover:text-[var(--ink-muted)] transition-colors"
+          type="button"
+        >
+          new decade
+        </button>
+        <span className="font-mono text-[8px] text-[var(--ink-subtle)] opacity-40">
+          icarus / decade
+        </span>
+      </div>
     </div>
   )
 }

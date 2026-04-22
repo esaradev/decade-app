@@ -16,11 +16,19 @@ interface GraphNode {
   month: number
   summary: string
   connections: number
+  generatedAt: number
 }
 
 interface GraphLink {
   source: string
   target: string
+}
+
+const ENTRANCE_DURATION = 400
+const NODE_APPEAR_STAGGER = 80
+
+function easeOutCubic(t: number) {
+  return 1 - Math.pow(1 - t, 3)
 }
 
 function buildGraphData(nodes: LifeNode[]) {
@@ -36,7 +44,7 @@ function buildGraphData(nodes: LifeNode[]) {
     })
   })
 
-  nodes.forEach(n => {
+  nodes.forEach((n, i) => {
     graphNodes.push({
       id: n.id,
       title: n.title,
@@ -45,6 +53,7 @@ function buildGraphData(nodes: LifeNode[]) {
       month: n.month,
       summary: n.summary,
       connections: connectionCount[n.id] || 0,
+      generatedAt: n.generatedAt || (Date.now() - 10000 + i * NODE_APPEAR_STAGGER),
     })
   })
 
@@ -60,6 +69,7 @@ export default function ForceGraph() {
   const hoverNode = useGraphStore(s => s.hoverNode)
   const selectNode = useGraphStore(s => s.selectNode)
   const expandingNodeId = useGraphStore(s => s.expandingNodeId)
+  const renderTick = useRef(0)
 
   const [isDark, setIsDark] = useState(false)
 
@@ -69,6 +79,24 @@ export default function ForceGraph() {
     const obs = new MutationObserver(check)
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     return () => obs.disconnect()
+  }, [])
+
+  useEffect(() => {
+    function onVis() {
+      if (!fgRef.current) return
+      if (document.hidden) {
+        fgRef.current.pauseAnimation?.()
+      } else {
+        fgRef.current.resumeAnimation?.()
+      }
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
+
+  useEffect(() => {
+    const id = setInterval(() => { renderTick.current++ }, 16)
+    return () => clearInterval(id)
   }, [])
 
   const colors = isDark ? NODE_COLORS_DARK : NODE_COLORS
@@ -91,14 +119,23 @@ export default function ForceGraph() {
   }, [hoveredNodeId, data.links])
 
   const nodeCanvasObject = useCallback((node: any, ctx: CanvasRenderingContext2D, globalScale: number) => {
-    const r = 6 + Math.sqrt(node.connections || 0) * 2
+    const now = Date.now()
+    const age = now - (node.generatedAt || 0)
+    const entranceProgress = Math.min(1, age / ENTRANCE_DURATION)
+    const eased = easeOutCubic(entranceProgress)
+
+    if (eased < 0.01) return
+
+    const baseR = 6 + Math.sqrt(node.connections || 0) * 2
+    const r = baseR * eased
     const color = colors[node.kind as NodeKind] || colors.origin
     const isNeighbor = !neighborSet || neighborSet.has(node.id)
     const isSelected = node.id === selectedNodeId
     const isExpanding = node.id === expandingNodeId
     const isFiltered = !filterKind || node.kind === filterKind
 
-    ctx.globalAlpha = isNeighbor && isFiltered ? 0.85 : 0.12
+    const baseAlpha = isNeighbor && isFiltered ? 0.85 : 0.12
+    ctx.globalAlpha = baseAlpha * eased
 
     ctx.beginPath()
     ctx.arc(node.x, node.y, r, 0, Math.PI * 2)
@@ -114,14 +151,15 @@ export default function ForceGraph() {
     if (isExpanding) {
       ctx.strokeStyle = color
       ctx.lineWidth = 1
-      ctx.globalAlpha = 0.3 + Math.sin(Date.now() * 0.005) * 0.2
+      ctx.globalAlpha = (0.3 + Math.sin(now * 0.005) * 0.2) * eased
       ctx.beginPath()
       ctx.arc(node.x, node.y, r + 6, 0, Math.PI * 2)
       ctx.stroke()
     }
 
-    if (globalScale > 1.8 || node.id === hoveredNodeId || isSelected) {
-      ctx.globalAlpha = isNeighbor && isFiltered ? 0.85 : 0.1
+    const showLabel = globalScale > 1.8 || node.id === hoveredNodeId || isSelected
+    if (showLabel && eased > 0.5) {
+      ctx.globalAlpha = (isNeighbor && isFiltered ? 0.85 : 0.1) * eased
       ctx.font = `500 ${11 / globalScale}px "JetBrains Mono", monospace`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'top'
@@ -139,13 +177,16 @@ export default function ForceGraph() {
       const s = typeof link.source === 'string' ? link.source : link.source.id
       const t = typeof link.target === 'string' ? link.target : link.target.id
       if (s === hoveredNodeId || t === hoveredNodeId) return base
-      return isDark ? 'rgba(42,38,33,0.1)' : 'rgba(228,221,207,0.2)'
+      return isDark ? 'rgba(42,38,33,0.08)' : 'rgba(228,221,207,0.15)'
     }
-    return isDark ? 'rgba(42,38,33,0.4)' : 'rgba(228,221,207,0.6)'
+    return isDark ? 'rgba(42,38,33,0.3)' : 'rgba(228,221,207,0.5)'
   }, [data.nodes, colors, neighborSet, hoveredNodeId, isDark])
 
   const handleNodeHover = useCallback((node: any) => {
     hoverNode(node?.id || null)
+    if (typeof document !== 'undefined') {
+      document.body.style.cursor = node ? 'pointer' : 'default'
+    }
   }, [hoverNode])
 
   const handleNodeClick = useCallback((node: any) => {
@@ -154,6 +195,12 @@ export default function ForceGraph() {
 
   const handleBackgroundClick = useCallback(() => {
     selectNode(null)
+  }, [selectNode])
+
+  const handleNodeDblClick = useCallback((node: any) => {
+    if (node?.id) {
+      selectNode(node.id)
+    }
   }, [selectNode])
 
   useEffect(() => {
@@ -183,6 +230,7 @@ export default function ForceGraph() {
       linkCurvature={0.12}
       onNodeHover={handleNodeHover}
       onNodeClick={handleNodeClick}
+      onNodeDragEnd={handleNodeClick}
       onBackgroundClick={handleBackgroundClick}
       backgroundColor="transparent"
       d3AlphaDecay={0.04}
